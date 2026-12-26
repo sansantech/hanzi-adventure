@@ -2,6 +2,7 @@ import {WORDS} from './words.js';
 import {points, judge, dist} from './strokes.js';
 import {say, play, zh, en, setMuted, isMuted} from './audio.js';
 import {playQuiz} from './quiz.js';
+import {setUpPinyin} from './pinyin.js';
 
 const $ = id => document.getElementById(id);
 const KEY = 'hanzi-adventure-v1';
@@ -209,6 +210,7 @@ function load(i, m = 'trace') {
   $('symbol').classList.toggle('secret', mode === 'memory');
   $('picture').textContent = w.picture;
   $('pinyin').textContent = w.pinyin;
+  $('pinyin').setAttribute('aria-label', `Hear ${w.pinyin}`);
   $('meaning').textContent = w.meaning;
   $('memory').textContent = mode === 'trace' ? '⭐ Write it by myself' : '✎ Show the lines';
   bao(mode === 'trace' ? `This is “${w.name}”` : 'Can you remember?', w.tip);
@@ -239,7 +241,7 @@ function finish() {
   const all = isNew && stars.trace.size === WORDS.length;
   const news = all ? 'The whole garden is full! You wrote every word!'
     : isNew ? w.gift
-    : mode === 'memory' ? 'You remembered it all by yourself!' : 'Practice makes you strong!';
+    : mode === 'memory' ? 'You remembered it all by yourself!' : '';
   bao('Wonderful, San San!', news);
   feedback('You did it!');
   say(zh(w.char), en(`${w.name}! ${news}`));
@@ -279,6 +281,8 @@ $('quizButton').onclick = async () => { await quiz(); introduce(); };
 $('clear').onclick = () => { play('pop'); load(index, mode); };
 $('memory').onclick = () => { load(index, mode === 'trace' ? 'memory' : 'trace'); introduce(); };
 $('demo').onclick = () => showStroke('Watch Bao!');
+$('pinyinButton').onclick = setUpPinyin($('pinyinPage'));
+$('pinyin').onclick = () => say(zh(word().char));
 $('speak').onclick = () => say(zh(word().char), en(word().name), zh(word().char));
 
 function showMuted() {

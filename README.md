@@ -15,6 +15,7 @@ Or run `./start.command` from the terminal. No npm installation is needed.
 - "Write it by myself" hides the lines and earns the second star.
 - "Find it!" opens after every three new words. Finding a word on the first try earns the third star.
 - After two misses, Bao shows the stroke. Tap anything in the garden to hear its word.
+- "Pinyin ABC" opens a chart of the pinyin sounds and the four tones. Tap a tile to hear the sound and a picture word.
 - To start over, press and hold the button at the bottom of the page for two seconds.
 
 ## Source files
@@ -25,6 +26,7 @@ Or run `./start.command` from the terminal. No npm installation is needed.
 - dist/strokes.js: stroke geometry and handwriting judging
 - dist/audio.js: speech and sound effects
 - dist/quiz.js: the "Find it!" game
+- dist/pinyin.js: the "Pinyin ABC" chart
 - dist/app.js: writing board, progression, stars, and saved progress
 - dist/scene.js: Three.js garden and gifts, plus Canvas fallback
 - dist/vendor/: vendored Three.js (MIT license)

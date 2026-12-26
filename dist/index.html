@@ -15,11 +15,11 @@
   <button class="mute" id="mute">🔊</button>
 </header>
 <main>
-  <section class="intro"><div><div id="chapter" class="chapter"></div><h1>Let's write, San San!</h1></div><button class="find-button" id="quizButton" hidden>🔎 Find it!</button></section>
+  <section class="intro"><div><div id="chapter" class="chapter"></div><h1>Let's write, San San!</h1></div><div class="play-buttons"><button class="find-button abc-button" id="pinyinButton">🔤 Pinyin ABC</button><button class="find-button" id="quizButton" hidden>🔎 Find it!</button></div></section>
   <div class="game">
     <section class="writing-card">
       <div class="character-header">
-        <div class="character-info"><div class="symbol" id="symbol" lang="zh-CN"></div><div class="picture" id="picture" aria-hidden="true"></div><div><div id="pinyin"></div><div id="meaning"></div></div></div>
+        <div class="character-info"><div class="symbol" id="symbol" lang="zh-CN"></div><div class="picture" id="picture" aria-hidden="true"></div><div><button id="pinyin"></button><div id="meaning"></div></div></div>
         <button class="listen" id="speak" aria-label="Listen to the word"><span class="speaker">🔊</span><span>Listen</span></button>
       </div>
       <p id="feedback" role="status" aria-live="polite"></p>
@@ -45,6 +45,13 @@
   <h2 data-quiz="question" aria-live="polite"></h2>
   <div class="quiz-choices" data-quiz="choices"></div>
   <div data-quiz="dots" aria-hidden="true"></div>
+</dialog>
+<dialog id="pinyinPage" class="panel abc-page" aria-label="Pinyin ABC">
+  <div class="abc-top">
+    <button data-abc="card" aria-label="Hear it again"><span data-abc="letters"></span><span data-abc="picture"></span><span class="abc-example"><span data-abc="pinyin"></span><span><b data-abc="word" lang="zh-CN"></b> <span data-abc="meaning"></span></span></span><span class="speaker">🔊</span></button>
+    <button class="abc-close" data-abc="close" aria-label="Close">✕</button>
+  </div>
+  <div class="abc-chart" data-abc="chart"></div>
 </dialog>
 <script type="module" src="app.js"></script>
 </body>
