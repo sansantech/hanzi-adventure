@@ -10,36 +10,42 @@
 <body>
 <header class="topbar">
   <div class="brand"><div class="brandmark">字</div><div><strong>Hanzi Adventure</strong><small>San San's learning garden</small></div></div>
-  <div class="top-progress"><div class="progress-label"><span>Garden journey</span><strong id="progressText">0 / 18</strong></div><div class="progress-track"><div id="progressFill"></div></div></div>
+  <div class="top-progress"><div class="progress-label"><span>My words</span><strong id="progressText">0 / 18</strong></div><div class="progress-track"><div id="progressFill"></div></div></div>
   <div class="stars"><span>★</span> <strong id="starCount">0</strong></div>
+  <button class="mute" id="mute">🔊</button>
 </header>
 <main>
-  <section class="intro"><div><div id="chapter" class="chapter">NUMBERS · 1 OF 18</div><h1>Let's write, San San!</h1></div><button class="soft-button" id="resetProgress" title="Start the entire adventure again">↻ <span>Start over</span></button></section>
+  <section class="intro"><div><div id="chapter" class="chapter"></div><h1>Let's write, San San!</h1></div><button class="find-button" id="quizButton" hidden>🔎 Find it!</button></section>
   <div class="game">
     <section class="writing-card">
       <div class="character-header">
-        <div class="character-info"><div class="symbol" id="symbol">一</div><div><div id="pinyin">yī</div><div id="meaning">one</div></div></div>
-        <button class="listen" id="speak" aria-label="Listen to pronunciation"><span class="speaker">◖))</span><span>Listen</span></button>
+        <div class="character-info"><div class="symbol" id="symbol" lang="zh-CN"></div><div class="picture" id="picture" aria-hidden="true"></div><div><div id="pinyin"></div><div id="meaning"></div></div></div>
+        <button class="listen" id="speak" aria-label="Listen to the word"><span class="speaker">🔊</span><span>Listen</span></button>
       </div>
-      <div class="task"><div><h2 id="taskTitle">Trace the character</h2><p id="instruction">Start at the green dot. Follow the line.</p></div><span id="modeLabel" class="mode">TRACE</span></div>
-      <div class="canvas-wrap"><canvas id="board" aria-label="Chinese handwriting tracing board"></canvas><div id="celebration" class="celebration" hidden><div>★</div><b>Beautiful work!</b><span>One more word learned.</span></div></div>
-      <div class="stroke-status"><div class="stroke-meter" id="strokeMeter"></div><span id="strokeCounter">Stroke 1 of 1</span></div>
-      <div class="writing-actions"><button class="soft-button" id="clear">↻ Try again</button><button class="soft-button" id="demo">▶ Show me</button><button class="primary" id="next" disabled>Next word</button></div>
-      <p id="feedback" role="status" aria-live="polite">Follow the little green starting dot.</p>
+      <p id="feedback" role="status" aria-live="polite"></p>
+      <div class="canvas-wrap"><canvas id="board" aria-label="Chinese handwriting tracing board"></canvas><div id="celebration" class="celebration" hidden><div id="confetti" aria-hidden="true"></div><div class="reveal"><span id="celebrationPicture"></span><span id="celebrationChar" lang="zh-CN"></span></div><b>You did it!</b></div></div>
+      <div class="stroke-status"><div class="stroke-meter" id="strokeMeter"></div><span id="strokeCounter"></span></div>
+      <div class="writing-actions"><button class="soft-button" id="clear">↻ Again</button><button class="soft-button" id="demo">👀 Show me</button><button class="primary" id="next" disabled>Next ➜</button></div>
     </section>
     <aside class="right">
       <section class="garden">
-        <div class="garden-top"><span>BAO'S GARDEN</span><span class="garden-badge" id="gardenBadge">🌱 0 flowers</span></div>
-        <div id="scene" aria-label="3D panda on a floating garden island"><div class="fallback">🐼</div></div>
-        <div class="speech"><strong id="baoTitle">Hi, San San!</strong><p id="baoWords">I'm Bao. Write Chinese characters to grow our magical garden!</p></div>
+        <div class="garden-top"><span>BAO'S GARDEN</span></div>
+        <div id="scene" aria-label="Bao the panda on a garden island. Finished words add things to it."><div class="fallback">🐼</div></div>
+        <div class="speech"><strong id="baoTitle"></strong><p id="baoWords"></p></div>
       </section>
-      <section class="word-card"><div class="word-icon" id="wordIcon">1<span></span></div><div><h3 id="wordTitle">One</h3><p id="wordTip">One little line, from left to right.</p></div></section>
-      <button class="memory-button" id="memory">✎ Try without guides</button>
+      <button class="memory-button" id="memory"></button>
     </aside>
   </div>
-  <section class="journey"><div class="journey-heading"><h2>Choose a word</h2><span id="journeyHint">Start with numbers, then explore!</span></div><div id="wordTrail" class="word-trail"></div></section>
+  <section class="journey"><div class="journey-heading"><h2>Pick a word</h2><span>Get 3 stars: trace it, write it by yourself, find it!</span></div><div id="wordTrail" class="word-trail"></div></section>
+  <footer class="grown-ups">Grown-ups: <button id="resetProgress">press and hold to start over</button></footer>
 </main>
-<div id="toast" role="status"></div>
+<dialog id="start" class="panel"><div class="big-panda" aria-hidden="true">🐼</div><h2>Hi, San San!</h2><p>Write words. Grow my garden!</p><button class="primary play" id="play" autofocus>▶ Play</button></dialog>
+<dialog id="quiz" class="panel" aria-label="Find the word">
+  <button class="quiz-prompt" data-quiz="listen" aria-label="Hear it again"><span data-quiz="picture"></span><span class="speaker">🔊</span></button>
+  <h2 data-quiz="question" aria-live="polite"></h2>
+  <div class="quiz-choices" data-quiz="choices"></div>
+  <div data-quiz="dots" aria-hidden="true"></div>
+</dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,66 +1,327 @@
-import {DATA} from './characters.js';
-const chars=Object.keys(DATA), $=id=>document.getElementById(id);
-const tips=[
-['1','One little line, from left to right.'],['2','Two lines. The bottom line is longer.'],['3','Three lines, like three steps.'],['10','Draw across, then down.'],
-['🧍','Two strokes make a person standing.'],['🐘','A big person with arms stretched out.'],['🐥','Little strokes around a middle line.'],['👄','A mouth is like an open little box.'],
-['☀️','The sun lights up our day.'],['🌙','The moon shines at night.'],['⛰️','Three peaks make a mountain.'],['💧','Water flows down and out.'],
-['🔥','Fire flickers with four strokes.'],['🌳','A tree with a trunk and branches.'],['🌱','Plants grow in the soil.'],['🎯','A line goes through the middle.'],
-['⬆️','Up is above the long bottom line.'],['⬇️','Down is below the long top line.']];
-const theme=i=>i<4?'Numbers':i<8?'People & sizes':i<12?'Nature':i<16?'Everyday concepts':'Directions';
-let done=new Set();let index=0;try{const saved=JSON.parse(localStorage.getItem('hanzi-adventure-v1')||'{}');done=new Set((saved.done||[]).filter(c=>chars.includes(c)));index=Math.min(chars.length-1,Math.max(0,Number(saved.index)||0))}catch{}
-let current=0,accepted=[],drawing=null,complete=false,mode='trace',demoProgress=null,demoToken=0,sceneAPI=null;
-const board=$('board'),ctx=board.getContext('2d');let dim=430;
-function save(){try{localStorage.setItem('hanzi-adventure-v1',JSON.stringify({done:[...done],index}))}catch{}}
-function points(path){
- let out=[],last=null;for(const item of path){const [op,...v]=item;if(op==='M'){last={x:v[0],y:v[1]};out.push(last);continue;}
- const start=last,end=op==='L'?{x:v[0],y:v[1]}:{x:v[4],y:v[5]};const steps=op==='L'?Math.max(2,Math.ceil(Math.hypot(end.x-start.x,end.y-start.y)/2.5)):20;
- for(let i=1;i<=steps;i++){const t=i/steps,u=1-t;out.push(op==='L'?{x:start.x+(end.x-start.x)*t,y:start.y+(end.y-start.y)*t}:{x:u*u*u*start.x+3*u*u*t*v[0]+3*u*t*t*v[2]+t*t*t*end.x,y:u*u*u*start.y+3*u*u*t*v[1]+3*u*t*t*v[3]+t*t*t*end.y});}last=end;
- }return out;
+import {WORDS} from './words.js';
+import {points, judge, dist} from './strokes.js';
+import {say, play, zh, en, setMuted, isMuted} from './audio.js';
+import {playQuiz} from './quiz.js';
+
+const $ = id => document.getElementById(id);
+const KEY = 'hanzi-adventure-v1';
+const STAR_KINDS = ['trace', 'memory', 'find'];
+const WORDS_PER_QUIZ = 3;
+const MISSES_BEFORE_HELP = 2;
+const TOLERANCE = {trace: 13, memory: 17};
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tracks = WORDS.map(w => w.strokes.map(points));
+const chars = WORDS.map(w => w.char);
+const pick = list => list[Math.floor(Math.random() * list.length)];
+
+const HINTS = {
+  tap: 'Press and slide your finger!',
+  start: 'Start at the green dot!',
+  backwards: 'Other way! Start at the green dot.',
+  short: 'Good start! Go all the way to the end.',
+  wobbly: 'So close! Stay on the line.',
+};
+const MEMORY_HINTS = {
+  start: 'Hmm, this line starts somewhere else.',
+  backwards: 'Right line! Now go the other way.',
+  wobbly: 'So close! Try that line again.',
+};
+const PRAISE = ['Great!', 'Yes!', 'Nice line!', 'Super!', 'You got it!'];
+
+// One set of characters per kind of star. Saves from before there were kinds only have `done`.
+const stars = Object.fromEntries(STAR_KINDS.map(k => [k, new Set()]));
+let index = 0;
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+  const earned = saved.stars || {trace: saved.done};
+  for (const k of STAR_KINDS) for (const c of earned[k] || []) if (chars.includes(c)) stars[k].add(c);
+  index = Math.min(WORDS.length - 1, Math.max(0, Number(saved.index) || 0));
+  setMuted(!!saved.muted);
+} catch {}
+function save() {
+  const lists = Object.fromEntries(STAR_KINDS.map(k => [k, [...stars[k]]]));
+  try { localStorage.setItem(KEY, JSON.stringify({stars: lists, index, muted: isMuted()})); } catch {}
 }
-const tracks=chars.map(c=>DATA[c][2].map(points));
-const scale=()=>dim/100;
-function trace(pts,color,width,dashed=false){if(!pts?.length)return;ctx.beginPath();ctx.setLineDash(dashed?[4*scale(),3*scale()]:[]);ctx.lineWidth=width*scale();ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=color;ctx.moveTo(pts[0].x*scale(),pts[0].y*scale());for(const p of pts.slice(1))ctx.lineTo(p.x*scale(),p.y*scale());if(pts.length===1)ctx.lineTo(pts[0].x*scale()+.1,pts[0].y*scale());ctx.stroke();ctx.setLineDash([]);}
-function dot(p,r,color){ctx.beginPath();ctx.fillStyle=color;ctx.arc(p.x*scale(),p.y*scale(),r*scale(),0,Math.PI*2);ctx.fill();}
-function render(){
- const s=scale();ctx.clearRect(0,0,dim,dim);ctx.fillStyle='#fffdf7';ctx.fillRect(0,0,dim,dim);
- ctx.lineWidth=1.15;ctx.strokeStyle='#dce5d6';ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(dim/2,0);ctx.lineTo(dim/2,dim);ctx.moveTo(0,dim/2);ctx.lineTo(dim,dim/2);ctx.stroke();ctx.setLineDash([]);
- const ps=tracks[index];
- if(mode==='trace'||demoProgress!==null){ps.forEach((p,i)=>{if(i>=current)trace(p,i===current?'#b4d7b0':'#e0e6dc',i===current?6:5.5);});}
- accepted.forEach(p=>trace(p,'#386b53',4.5));
- if(!complete&&current<ps.length){
- const p=ps[current];if(demoProgress!==null){let a=p.slice(0,Math.max(1,Math.floor(demoProgress*p.length)));trace(a,'#397f60',5);dot(a[a.length-1],2.6,'#f5ba42')}
- else if(mode==='trace'&&!drawing){const start=p[0],next=p[Math.min(Math.floor(p.length*.2),4)];dot(start,4.1,'#fff');dot(start,2.9,'#56ae72');ctx.beginPath();ctx.lineWidth=1.2*s;ctx.strokeStyle='#fff';ctx.moveTo(start.x*s,start.y*s);const dx=next.x-start.x,dy=next.y-start.y,l=Math.hypot(dx,dy)||1;ctx.lineTo((start.x+dx/l*1.8)*s,(start.y+dy/l*1.8)*s);ctx.stroke();}
- }
- if(drawing)trace(drawing,'#386b53',4.5);
+
+let mode = 'trace', current = 0, accepted = [], misses = 0, complete = false, quizDue = false;
+let drawing = null;  // {id, pts} while a finger or pen is down
+let demo = null;     // {start} while Bao shows a stroke
+let garden = null, celebrationTimer;
+const word = () => WORDS[index];
+
+// ---- Writing board ----
+const board = $('board'), ctx = board.getContext('2d');
+let dim = 430;
+function line(pts, color, width) {
+  const s = dim / 100;
+  ctx.beginPath();
+  ctx.lineWidth = width * s;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.strokeStyle = color;
+  ctx.moveTo(pts[0].x * s, pts[0].y * s);
+  for (const p of pts) ctx.lineTo(p.x * s, p.y * s);
+  ctx.stroke();
 }
-function resize(){const box=board.getBoundingClientRect();dim=box.width;let dpr=Math.min(devicePixelRatio||1,2);board.width=Math.round(dim*dpr);board.height=Math.round(dim*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);render()}
-new ResizeObserver(resize).observe(board);
-function position(e){const r=board.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*100,y:(e.clientY-r.top)/r.height*100}}
-const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-function length(a){return a.slice(1).reduce((n,p,i)=>n+dist(a[i],p),0)}
-function scoreStroke(attempt,target){
- if(attempt.length<2)return false;const tol=mode==='trace'?13:17, start=attempt[0],end=attempt.at(-1);if(dist(start,target[0])>tol||dist(end,target.at(-1))>tol)return false;
- const total=length(attempt),expected=length(target);if(total<expected*.55||total>expected*2.2)return false;
- let sample=[];for(let i=0;i<attempt.length-1;i++){let a=attempt[i],b=attempt[i+1],steps=Math.max(1,Math.ceil(dist(a,b)/3));for(let j=0;j<steps;j++){let t=j/steps;sample.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});}}sample.push(end);
- let covered=target.filter(p=>sample.some(q=>dist(p,q)<tol*.85)).length/target.length;
- let near=sample.filter(p=>target.some(q=>dist(p,q)<tol)).length/sample.length;
- return covered>=.76&&near>=.83;
+function dot(p, r, color) {
+  const s = dim / 100;
+  ctx.beginPath();
+  ctx.fillStyle = color;
+  ctx.arc(p.x * s, p.y * s, r * s, 0, Math.PI * 2);
+  ctx.fill();
 }
-board.addEventListener('pointerdown',e=>{if(complete||demoProgress!==null||drawing)return;e.preventDefault();board.setPointerCapture(e.pointerId);drawing=[position(e)];render()});
-board.addEventListener('pointermove',e=>{if(!drawing)return;e.preventDefault();const p=position(e);if(dist(p,drawing.at(-1))>.4)drawing.push(p);render()});
-board.addEventListener('pointerup',e=>{if(!drawing)return;drawing.push(position(e));const attempt=drawing;drawing=null;if(scoreStroke(attempt,tracks[index][current])){accepted.push(attempt);current++;if(current===tracks[index].length){finish()}else{feedback('Great stroke! Follow the next one.');sceneAPI?.bounce(false);updateStroke();} }else{feedback('Almost! Try again from the beginning of the stroke.');}render()});
-board.addEventListener('pointercancel',()=>{drawing=null;render()});
-function feedback(t){$('feedback').textContent=t}
-function updateStroke(){const n=tracks[index].length;$('strokeMeter').replaceChildren(...Array.from({length:n},(_,i)=>{let s=document.createElement('span');s.className='step '+(i<current?'done':i===current?'active':'');return s}));$('strokeCounter').textContent=complete?'Finished!':`Stroke ${current+1} of ${n}`;$('next').disabled=!complete;$('demo').disabled=complete}
-function progress(){ $('starCount').textContent=done.size;$('progressText').textContent=`${done.size} / ${chars.length}`;$('progressFill').style.width=(done.size/chars.length*100)+'%';$('gardenBadge').textContent=`🌱 ${done.size} ${done.size===1?'flower':'flowers'}`;sceneAPI?.flowers(done.size);trail()}
-function trail(){let root=$('wordTrail');root.replaceChildren(...chars.map((c,i)=>{let b=document.createElement('button');b.className='word-tile'+(i===index?' active':'')+(done.has(c)?' finished':'');let han=document.createElement('span');han.className='hanzi';han.textContent=c;let pin=document.createElement('span');pin.className='tile-pinyin';pin.textContent=DATA[c][0];b.append(han,pin);b.setAttribute('aria-label',DATA[c][1]+(done.has(c)?', completed':''));if(i===index)b.setAttribute('aria-current','true');b.onclick=()=>load(i);return b}));}
-function load(i,m='trace'){index=i;mode=m;current=0;accepted=[];drawing=null;complete=false;demoProgress=null;demoToken++;$('celebration').hidden=true;const c=chars[index],d=DATA[c];$('chapter').textContent=`${theme(index).toUpperCase()} · ${index+1} OF ${chars.length}`;$('symbol').textContent=c;$('pinyin').textContent=d[0];$('meaning').textContent=d[1];$('wordTitle').textContent=d[1][0].toUpperCase()+d[1].slice(1);$('wordIcon').textContent=tips[index][0];$('wordTip').textContent=tips[index][1];$('modeLabel').textContent=mode==='trace'?'TRACE':'MEMORY';$('taskTitle').textContent=mode==='trace'?'Trace the character':'Write from memory';$('instruction').textContent=mode==='trace'?'Start at the green dot. Follow the line.':'Try to remember the strokes in order.';$('baoTitle').textContent='You can do it!';$('baoWords').textContent='Take your time. Every stroke helps our garden grow.';$('memory').textContent=mode==='trace'?'✎ Try without guides':'✎ Return to tracing';$('next').textContent=index===chars.length-1?'Finish garden':'Next word';feedback(mode==='trace'?'Follow the little green starting dot.':'Write the first stroke in the empty square.');updateStroke();progress();save();render();requestAnimationFrame(()=>{let active=$('wordTrail').querySelector('.active');if(active){const a=active.offsetLeft,r=$('wordTrail');if(active.getBoundingClientRect().right>r.getBoundingClientRect().right||active.getBoundingClientRect().left<r.getBoundingClientRect().left)active.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});}})}
-function finish(){complete=true;const earned=!done.has(chars[index]);done.add(chars[index]);save();progress();updateStroke();$('baoTitle').textContent=done.size===chars.length?'You filled the garden!':'Wonderful, San San!';$('baoWords').textContent=done.size===chars.length?'Every flower is blooming. You learned all 18 characters!':earned?'A new flower grew in our garden. Keep exploring!':'Practice makes you even better!';feedback('Amazing! You finished the character.');$('celebration').hidden=false;sceneAPI?.bounce(true);setTimeout(()=>{$('celebration').hidden=true},1100);}
-$('clear').onclick=()=>load(index,mode);$('next').onclick=()=>{if(!complete)return;if(index===chars.length-1){let next=chars.findIndex(c=>!done.has(c));if(next!==-1)load(next);else{toast('You completed all 18 words! ★');load(0)}}else load(index+1)}
-$('memory').onclick=()=>load(index,mode==='trace'?'memory':'trace');
-$('demo').onclick=()=>{if(complete)return;const token=++demoToken;let begin=performance.now();const tick=t=>{if(token!==demoToken)return;demoProgress=Math.min(1,(t-begin)/1150);render();if(demoProgress<1)requestAnimationFrame(tick);else setTimeout(()=>{if(token===demoToken){demoProgress=null;render();feedback('Now your turn!');}},450)};requestAnimationFrame(tick);feedback('Watch how Bao writes this stroke.')};
-$('speak').onclick=()=>{if(!('speechSynthesis'in window)){toast('This browser does not support speech.');return}let u=new SpeechSynthesisUtterance(chars[index]);u.lang='zh-CN';let voices=speechSynthesis.getVoices();let chinese=voices.find(v=>/^zh[-_]CN/i.test(v.lang))||voices.find(v=>v.lang.startsWith('zh'));if(chinese)u.voice=chinese;u.rate=.72;u.pitch=1.11;speechSynthesis.cancel();u.onerror=()=>toast('Chinese speech is unavailable on this device.');speechSynthesis.speak(u)};
-$('resetProgress').onclick=()=>{if(confirm('Start a new garden? Your saved stars will be cleared.')){done.clear();load(0)}};
-let toastTimer;function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',3500)}
+const upTo = (pts, t) => pts.slice(0, Math.max(1, Math.ceil(Math.min(1, t) * pts.length)));
+
+function render(now) {
+  ctx.fillStyle = '#fffdf7';
+  ctx.fillRect(0, 0, dim, dim);
+  ctx.lineWidth = 1.15;
+  ctx.strokeStyle = '#dce5d6';
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.moveTo(dim / 2, 0); ctx.lineTo(dim / 2, dim);
+  ctx.moveTo(0, dim / 2); ctx.lineTo(dim, dim / 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const strokes = tracks[index], target = strokes[current];
+  if (mode === 'trace') for (let i = strokes.length - 1; i >= current; i--) line(strokes[i], i === current ? '#a9d3a5' : '#e6ebe2', i === current ? 8 : 6);
+  accepted.forEach(p => line(p, '#386b53', 5));
+  if (demo) {
+    const t = (now - demo.start) / 1300;
+    if (t > 1.3) demo = null;
+    else {
+      const part = upTo(target, t);
+      line(part, '#397f60', 5);
+      dot(part.at(-1), 4, '#f5ba42');
+    }
+  } else if (target && !drawing && mode === 'trace') {
+    const pulse = reducedMotion ? 0 : Math.sin(now / 220) * .7;
+    dot(target[0], 5.6 + pulse, '#fff');
+    dot(target[0], 4.2 + pulse, '#36a35c');
+    // A travelling dot shows which way to go without any reading.
+    const t = (now % 2400) / 1500;
+    if (!reducedMotion && t < 1) dot(upTo(target, t).at(-1), 2.6, '#f5ba42');
+  }
+  if (drawing) line(drawing.pts, '#386b53', 5);
+}
+new ResizeObserver(() => {
+  dim = board.getBoundingClientRect().width;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  board.width = board.height = Math.round(dim * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  render(performance.now());
+}).observe(board);
+requestAnimationFrame(function frame(now) { render(now); requestAnimationFrame(frame); });
+
+const position = e => {
+  const r = board.getBoundingClientRect();
+  return {x: (e.clientX - r.left) / r.width * 100, y: (e.clientY - r.top) / r.height * 100};
+};
+board.addEventListener('pointerdown', e => {
+  if (complete) return;
+  // One pointer draws at a time so a resting palm cannot join in; a pen takes over from a palm.
+  if (drawing && e.pointerType !== 'pen') return;
+  e.preventDefault();
+  demo = null;
+  board.setPointerCapture(e.pointerId);
+  drawing = {id: e.pointerId, pts: [position(e)]};
+});
+board.addEventListener('pointermove', e => {
+  if (drawing?.id !== e.pointerId) return;
+  const p = position(e);
+  if (dist(p, drawing.pts.at(-1)) > .4) drawing.pts.push(p);
+});
+board.addEventListener('pointerup', e => {
+  if (drawing?.id !== e.pointerId) return;
+  const attempt = [...drawing.pts, position(e)];
+  drawing = null;
+  const result = judge(attempt, tracks[index][current], TOLERANCE[mode]);
+  result === 'ok' ? strokeDone(attempt) : strokeMissed(result);
+});
+board.addEventListener('pointercancel', e => { if (drawing?.id === e.pointerId) drawing = null; });
+
+function strokeDone(attempt) {
+  accepted.push(attempt);
+  misses = 0;
+  play('stroke', current);
+  current++;
+  if (current === tracks[index].length) return finish();
+  feedback(pick(PRAISE));
+  garden?.bounce();
+  updateStroke();
+}
+function strokeMissed(reason) {
+  play('oops');
+  if (reason !== 'tap') misses++;
+  if (misses >= MISSES_BEFORE_HELP) { misses = 0; showStroke('Watch Bao, then you try!'); return; }
+  const hint = (mode === 'memory' && MEMORY_HINTS[reason]) || HINTS[reason];
+  feedback(hint);
+  say(en(hint));
+}
+function showStroke(text) {
+  if (complete) return;
+  demo = {start: performance.now()};
+  feedback(text);
+  say(en(text));
+}
+
+// ---- Screen ----
+const feedback = text => { $('feedback').textContent = text; };
+function bao(title, words) { $('baoTitle').textContent = title; $('baoWords').textContent = words; }
+function updateStroke() {
+  $('strokeMeter').replaceChildren(...tracks[index].map((_, i) => {
+    const s = document.createElement('span');
+    s.className = 'step ' + (i < current ? 'done' : i === current ? 'active' : '');
+    return s;
+  }));
+  $('strokeCounter').textContent = complete ? 'Finished!' : `Line ${current + 1} of ${tracks[index].length}`;
+  $('next').disabled = !complete;
+  $('demo').disabled = complete;
+}
+function updateProgress() {
+  const learned = stars.trace.size;
+  $('starCount').textContent = STAR_KINDS.reduce((n, k) => n + stars[k].size, 0);
+  $('progressText').textContent = `${learned} / ${WORDS.length}`;
+  $('progressFill').style.width = learned / WORDS.length * 100 + '%';
+  $('quizButton').hidden = learned < WORDS_PER_QUIZ;
+  $('wordTrail').replaceChildren(...WORDS.map((w, i) => {
+    const b = document.createElement('button'), count = STAR_KINDS.filter(k => stars[k].has(w.char)).length;
+    b.className = 'word-tile' + (i === index ? ' active' : '') + (count ? ' finished' : '');
+    for (const [cls, text] of [['hanzi', w.char], ['tile-picture', w.picture], ['tile-stars', '★'.repeat(count) + '☆'.repeat(3 - count)]]) {
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = text;
+      b.append(s);
+    }
+    b.setAttribute('aria-label', `${w.name}, ${count} of 3 stars`);
+    if (i === index) b.setAttribute('aria-current', 'true');
+    b.onclick = () => { load(i); introduce(); };
+    return b;
+  }));
+}
+function load(i, m = 'trace') {
+  index = i; mode = m; current = 0; accepted = []; misses = 0; complete = false; drawing = null; demo = null;
+  clearTimeout(celebrationTimer);
+  $('celebration').hidden = true;
+  const w = word();
+  $('chapter').textContent = `${w.theme.toUpperCase()} · ${index + 1} OF ${WORDS.length}`;
+  $('symbol').textContent = w.char;
+  $('symbol').classList.toggle('secret', mode === 'memory');
+  $('picture').textContent = w.picture;
+  $('pinyin').textContent = w.pinyin;
+  $('meaning').textContent = w.meaning;
+  $('memory').textContent = mode === 'trace' ? '⭐ Write it by myself' : '✎ Show the lines';
+  bao(mode === 'trace' ? `This is “${w.name}”` : 'Can you remember?', w.tip);
+  feedback(mode === 'trace' ? 'Start at the green dot!' : 'No lines this time. You can do it!');
+  updateStroke();
+  updateProgress();
+  save();
+  const trail = $('wordTrail'), tile = trail.children[index];
+  trail.scrollTo({left: tile.offsetLeft - trail.offsetLeft - trail.clientWidth / 2 + tile.offsetWidth / 2, behavior: 'smooth'});
+}
+function introduce() {
+  const w = word();
+  if (mode === 'trace') say(zh(w.char), en(`${w.name}. ${w.tip}`));
+  else say(en('Can you write'), zh(w.char), en('all by yourself?'));
+}
+function finish() {
+  complete = true;
+  const w = word(), isNew = !stars.trace.has(w.char);
+  stars.trace.add(w.char);
+  if (mode === 'memory') stars.memory.add(w.char);
+  if (isNew && stars.trace.size % WORDS_PER_QUIZ === 0) quizDue = true;
+  save();
+  updateProgress();
+  updateStroke();
+  play('win');
+  garden?.show([...stars.trace]);
+  garden?.bounce();
+  const all = isNew && stars.trace.size === WORDS.length;
+  const news = all ? 'The whole garden is full! You wrote every word!'
+    : isNew ? w.gift
+    : mode === 'memory' ? 'You remembered it all by yourself!' : 'Practice makes you strong!';
+  bao('Wonderful, San San!', news);
+  feedback('You did it!');
+  say(zh(w.char), en(`${w.name}! ${news}`));
+  celebrate(w);
+}
+function celebrate(w) {
+  $('celebrationPicture').textContent = w.picture;
+  $('celebrationChar').textContent = w.char;
+  $('confetti').replaceChildren(...Array.from({length: 22}, (_, i) => {
+    const s = document.createElement('i');
+    s.textContent = pick(['⭐', '🌸', '🎉', w.picture]);
+    s.style.left = `${i / 22 * 100}%`;
+    s.style.animationDelay = `${Math.random() * .5}s`;
+    return s;
+  }));
+  $('celebration').hidden = false;
+  celebrationTimer = setTimeout(() => { $('celebration').hidden = true; }, 2600);
+}
+
+// ---- Buttons ----
+async function quiz() {
+  quizDue = false;
+  await playQuiz({
+    dialog: $('quiz'),
+    known: WORDS.filter(w => stars.trace.has(w.char)),
+    hasStar: w => stars.find.has(w.char),
+    onStar: w => { stars.find.add(w.char); save(); updateProgress(); },
+  });
+}
+$('next').onclick = async () => {
+  if (quizDue) await quiz();
+  const unwritten = WORDS.findIndex(w => !stars.trace.has(w.char));
+  load(index + 1 < WORDS.length ? index + 1 : Math.max(0, unwritten));
+  introduce();
+};
+$('quizButton').onclick = async () => { await quiz(); introduce(); };
+$('clear').onclick = () => { play('pop'); load(index, mode); };
+$('memory').onclick = () => { load(index, mode === 'trace' ? 'memory' : 'trace'); introduce(); };
+$('demo').onclick = () => showStroke('Watch Bao!');
+$('speak').onclick = () => say(zh(word().char), en(word().name), zh(word().char));
+
+function showMuted() {
+  $('mute').textContent = isMuted() ? '🔇' : '🔊';
+  $('mute').setAttribute('aria-label', isMuted() ? 'Turn sound on' : 'Turn sound off');
+}
+$('mute').onclick = () => { setMuted(!isMuted()); showMuted(); save(); play('pop'); };
+
+// Erasing needs a long press and then a confirmation, so a child cannot do it by accident.
+let holdTimer;
+const reset = $('resetProgress');
+const release = () => { clearTimeout(holdTimer); reset.classList.remove('holding'); };
+const hold = () => {
+  release();
+  reset.classList.add('holding');
+  holdTimer = setTimeout(() => {
+    release();
+    if (!confirm('Grown-ups: erase all stars and start a new garden?')) return;
+    for (const k of STAR_KINDS) stars[k].clear();
+    quizDue = false;
+    garden?.show([]);
+    load(0);
+  }, 2000);
+};
+reset.addEventListener('pointerdown', hold);
+reset.addEventListener('keydown', e => { if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) hold(); });
+for (const type of ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur']) reset.addEventListener(type, release);
+
+// Browsers only allow sound after a tap, so the game opens on one big Play button.
+$('play').onclick = () => $('start').close();
+$('start').addEventListener('close', () => { play('win'); introduce(); });
+
+showMuted();
 load(index);
-import('./scene.js').then(m=>{sceneAPI=m.makeGarden($('scene'));sceneAPI?.flowers(done.size)}).catch(e=>console.warn('3D scene unavailable',e));
+$('start').showModal();
+
+const BAO_LINES = ['Hee hee! That tickles!', 'I love bamboo!', 'You are a great writer!', 'What shall we grow next?'];
+import('./scene.js').then(m => {
+  garden = m.makeGarden($('scene'), tapped => {
+    play('pop');
+    const w = WORDS.find(x => x.char === tapped);
+    if (w) { bao(`${w.char}  ${w.pinyin}`, w.name); say(zh(w.char), en(w.name)); }
+    else { const text = pick(BAO_LINES); garden.bounce(); bao('Bao', text); say(en(text)); }
+  });
+  garden.show([...stars.trace]);
+}).catch(e => console.warn('3D scene unavailable', e));
