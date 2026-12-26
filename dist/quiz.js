@@ -1,4 +1,5 @@
 import {say, play, zh, en} from './audio.js';
+import {LINES} from './lines.js';
 
 const ROUNDS = 3, CHOICES = 3;
 const shuffle = list => list.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
@@ -13,7 +14,7 @@ export function playQuiz({dialog, known, hasStar, onStar}) {
     const target = targets[round];
     const choices = shuffle([target, ...shuffle(known.filter(w => w !== target)).slice(0, CHOICES - 1)]);
     let missed = false, answered = false;
-    const prompt = () => say(en('Find'), zh(target.char), en(target.name));
+    const prompt = () => say(en(LINES.find), zh(target.char), en(target.name));
     $('picture').textContent = target.picture;
     $('question').textContent = `Find “${target.name}”`;
     $('dots').textContent = targets.map((_, i) => i < round ? '⭐' : '⚪').join(' ');
@@ -30,7 +31,7 @@ export function playQuiz({dialog, known, hasStar, onStar}) {
           b.disabled = true;
           play('oops');
           $('question').textContent = `That one is “${word.name}”. Try another!`;
-          say(en('That one is'), zh(word.char), en(`${word.name}. Try another!`));
+          say(en(LINES.thatOneIs), zh(word.char), en(word.name), en(LINES.tryAnother));
           return;
         }
         answered = true;
@@ -38,7 +39,7 @@ export function playQuiz({dialog, known, hasStar, onStar}) {
         play('win');
         if (!missed) onStar(target);
         $('question').textContent = 'You found it!';
-        say(en('Yes!'), zh(target.char));
+        say(en(LINES.yes), zh(target.char));
         timer = setTimeout(() => { round++; round < targets.length ? ask() : dialog.close(); }, 1900);
       };
       return b;

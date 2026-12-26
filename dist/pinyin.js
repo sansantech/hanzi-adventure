@@ -1,9 +1,12 @@
-import {say, play, zh, en} from './audio.js';
+import {say, play, zh, en, REST} from './audio.js';
+import {LINES, HINTS} from './lines.js';
+import {writeLetters} from './letters.js';
+import {createBoard} from './board.js';
 
 // [letters, character that makes the chant sound, example word, its pinyin, meaning, picture]
 // Speech engines read a bare "b" as English, so each sound is spoken through a character.
 // eng and ong have no character of their own and are heard only inside the example word.
-const GROUPS = [
+export const GROUPS = [
   {name: 'Starting sounds', color: 'start', sounds: [
     ['b', '玻', '爸爸', 'bàba', 'dad', '👨'], ['p', '坡', '苹果', 'píngguǒ', 'apple', '🍎'],
     ['m', '摸', '猫', 'māo', 'cat', '🐱'], ['f', '佛', '飞机', 'fēijī', 'airplane', '✈️'],
@@ -14,7 +17,7 @@ const GROUPS = [
     ['q', '欺', '球', 'qiú', 'ball', '⚽'], ['x', '希', '熊猫', 'xióngmāo', 'panda', '🐼'],
     ['zh', '知', '猪', 'zhū', 'pig', '🐷'], ['ch', '吃', '车', 'chē', 'car', '🚗'],
     ['sh', '诗', '山', 'shān', 'mountain', '⛰️'], ['r', '日', '日', 'rì', 'sun', '☀️'],
-    ['z', '资', '走', 'zǒu', 'walk', '🚶'], ['c', '雌', '草', 'cǎo', 'grass', '🌿'],
+    ['z', '资', '走', 'zǒu', 'walk', '🚶'], ['c', '疵', '草', 'cǎo', 'grass', '🌿'],
     ['s', '思', '三', 'sān', 'three', '3️⃣'], ['y', '衣', '羊', 'yáng', 'sheep', '🐑'],
     ['w', '屋', '袜子', 'wàzi', 'socks', '🧦'],
   ]},
@@ -50,13 +53,16 @@ function marked(letters, pinyin) {
   return [pinyin.slice(0, at), mark, pinyin.slice(end)];
 }
 
-export function setUpPinyin(dialog) {
+const LETTER_TOLERANCE = 10;
+
+export function setUpPinyin(dialog, {hasWritten, onWritten}) {
   const $ = name => dialog.querySelector(`[data-abc=${name}]`);
+  const tiles = [];  // {sound, tile, color} in chart order
   let shown, shownTile;
 
   function speak() {
     const [, sound, word, , meaning] = shown;
-    say(...(sound ? [zh(sound)] : []), zh(word), en(meaning));
+    say(...(sound ? [zh(sound), REST] : []), zh(word), REST, en(meaning));
   }
   function show(sound, tile, color) {
     shownTile?.removeAttribute('aria-current');
@@ -73,21 +79,69 @@ export function setUpPinyin(dialog) {
   }
 
   $('chart').replaceChildren(...GROUPS.map(({name, color, sounds}) => {
-    const section = el('section', `abc-group ${color}`), tiles = el('div', 'abc-tiles');
-    tiles.append(...sounds.map(sound => {
-      const tile = el('button', 'abc-tile');
+    const section = el('section', `abc-group ${color}`), grid = el('div', 'abc-tiles');
+    grid.append(...sounds.map(sound => {
+      const tile = el('button', 'abc-tile' + (hasWritten(sound[0]) ? ' written' : ''));
+      tiles.push({sound, tile, color});
       tile.append(el('span', 'abc-letters', sound[0]), el('span', 'abc-picture', sound[5]));
       tile.setAttribute('aria-label', `${sound[0]}, as in ${sound[3]}, ${sound[4]}`);
       tile.onclick = () => { play('pop'); show(sound, tile, color); speak(); };
       return tile;
     }));
-    section.append(el('h3', '', name), tiles);
+    section.append(el('h3', '', name), grid);
     return section;
   }));
-  show(GROUPS[0].sounds[0], $('chart').querySelector('.abc-tile'), GROUPS[0].color);
+  show(tiles[0].sound, tiles[0].tile, tiles[0].color);
+
+  const feedback = text => { $('feedback').textContent = text; };
+  const board = createBoard($('board'), {
+    onStroke(done, total) {
+      play('stroke', done - 1);
+      if (done < total) return;
+      play('win');
+      onWritten(shown[0]);
+      shownTile.classList.add('written');
+      feedback('You did it!');
+      $('next').disabled = false;
+      $('demo').disabled = true;
+      speak();
+    },
+    onMiss(reason, needsHelp) {
+      play('oops');
+      if (needsHelp) return showStroke(LINES.watchThenTry);
+      feedback(HINTS[reason]);
+      say(en(HINTS[reason]));
+    },
+  });
+  function showStroke(text) {
+    board.showStroke();
+    feedback(text);
+    say(en(text));
+  }
+  function setWriting(on) {
+    $('writing').hidden = $('back').hidden = !on;
+    $('chart').hidden = $('write').hidden = on;
+  }
+  function startWriting() {
+    setWriting(true);
+    board.load({...writeLetters(shown[0]), tolerance: LETTER_TOLERANCE});
+    feedback(HINTS.start);
+    $('next').disabled = true;
+    $('demo').disabled = false;
+  }
+  $('write').onclick = () => { startWriting(); say(en(LINES.nowWrite)); };
+  $('again').onclick = startWriting;
+  $('demo').onclick = () => showStroke(LINES.watch);
+  $('next').onclick = () => {
+    const {sound, tile, color} = tiles[(tiles.findIndex(t => t.tile === shownTile) + 1) % tiles.length];
+    show(sound, tile, color);
+    startWriting();
+    speak();
+  };
+  $('back').onclick = () => { say(); setWriting(false); shownTile.scrollIntoView({block: 'center'}); };
 
   $('card').onclick = speak;
   $('close').onclick = () => dialog.close();
   dialog.addEventListener('close', () => say());
-  return () => { dialog.showModal(); speak(); };
+  return () => { setWriting(false); dialog.showModal(); speak(); };
 }

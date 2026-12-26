@@ -1,6 +1,8 @@
 import {WORDS} from './words.js';
-import {points, judge, dist} from './strokes.js';
-import {say, play, zh, en, setMuted, isMuted} from './audio.js';
+import {points} from './strokes.js';
+import {createBoard} from './board.js';
+import {say, play, unlock, zh, en, REST, setMuted, isMuted, setVoice, getVoice, VOICES} from './audio.js';
+import {LINES, HINTS, MEMORY_HINTS, BAO_LINES} from './lines.js';
 import {playQuiz} from './quiz.js';
 import {setUpPinyin} from './pinyin.js';
 
@@ -8,160 +10,55 @@ const $ = id => document.getElementById(id);
 const KEY = 'hanzi-adventure-v1';
 const STAR_KINDS = ['trace', 'memory', 'find'];
 const WORDS_PER_QUIZ = 3;
-const MISSES_BEFORE_HELP = 2;
 const TOLERANCE = {trace: 13, memory: 17};
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const tracks = WORDS.map(w => w.strokes.map(points));
 const chars = WORDS.map(w => w.char);
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
-const HINTS = {
-  tap: 'Press and slide your finger!',
-  start: 'Start at the green dot!',
-  backwards: 'Other way! Start at the green dot.',
-  short: 'Good start! Go all the way to the end.',
-  wobbly: 'So close! Stay on the line.',
-};
-const MEMORY_HINTS = {
-  start: 'Hmm, this line starts somewhere else.',
-  backwards: 'Right line! Now go the other way.',
-  wobbly: 'So close! Try that line again.',
-};
 const PRAISE = ['Great!', 'Yes!', 'Nice line!', 'Super!', 'You got it!'];
 
 // One set of characters per kind of star. Saves from before there were kinds only have `done`.
 const stars = Object.fromEntries(STAR_KINDS.map(k => [k, new Set()]));
+const lettersWritten = new Set();
 let index = 0;
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
   const earned = saved.stars || {trace: saved.done};
   for (const k of STAR_KINDS) for (const c of earned[k] || []) if (chars.includes(c)) stars[k].add(c);
+  for (const l of saved.letters || []) lettersWritten.add(l);
   index = Math.min(WORDS.length - 1, Math.max(0, Number(saved.index) || 0));
   setMuted(!!saved.muted);
+  setVoice(saved.voice);
 } catch {}
 function save() {
   const lists = Object.fromEntries(STAR_KINDS.map(k => [k, [...stars[k]]]));
-  try { localStorage.setItem(KEY, JSON.stringify({stars: lists, index, muted: isMuted()})); } catch {}
+  try { localStorage.setItem(KEY, JSON.stringify({stars: lists, letters: [...lettersWritten], index, muted: isMuted(), voice: getVoice()})); } catch {}
 }
 
-let mode = 'trace', current = 0, accepted = [], misses = 0, complete = false, quizDue = false;
-let drawing = null;  // {id, pts} while a finger or pen is down
-let demo = null;     // {start} while Bao shows a stroke
+let mode = 'trace', current = 0, complete = false, quizDue = false;
 let garden = null, celebrationTimer;
 const word = () => WORDS[index];
 
 // ---- Writing board ----
-const board = $('board'), ctx = board.getContext('2d');
-let dim = 430;
-function line(pts, color, width) {
-  const s = dim / 100;
-  ctx.beginPath();
-  ctx.lineWidth = width * s;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.strokeStyle = color;
-  ctx.moveTo(pts[0].x * s, pts[0].y * s);
-  for (const p of pts) ctx.lineTo(p.x * s, p.y * s);
-  ctx.stroke();
-}
-function dot(p, r, color) {
-  const s = dim / 100;
-  ctx.beginPath();
-  ctx.fillStyle = color;
-  ctx.arc(p.x * s, p.y * s, r * s, 0, Math.PI * 2);
-  ctx.fill();
-}
-const upTo = (pts, t) => pts.slice(0, Math.max(1, Math.ceil(Math.min(1, t) * pts.length)));
-
-function render(now) {
-  ctx.fillStyle = '#fffdf7';
-  ctx.fillRect(0, 0, dim, dim);
-  ctx.lineWidth = 1.15;
-  ctx.strokeStyle = '#dce5d6';
-  ctx.setLineDash([5, 5]);
-  ctx.beginPath();
-  ctx.moveTo(dim / 2, 0); ctx.lineTo(dim / 2, dim);
-  ctx.moveTo(0, dim / 2); ctx.lineTo(dim, dim / 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  const strokes = tracks[index], target = strokes[current];
-  if (mode === 'trace') for (let i = strokes.length - 1; i >= current; i--) line(strokes[i], i === current ? '#a9d3a5' : '#e6ebe2', i === current ? 8 : 6);
-  accepted.forEach(p => line(p, '#386b53', 5));
-  if (demo) {
-    const t = (now - demo.start) / 1300;
-    if (t > 1.3) demo = null;
-    else {
-      const part = upTo(target, t);
-      line(part, '#397f60', 5);
-      dot(part.at(-1), 4, '#f5ba42');
-    }
-  } else if (target && !drawing && mode === 'trace') {
-    const pulse = reducedMotion ? 0 : Math.sin(now / 220) * .7;
-    dot(target[0], 5.6 + pulse, '#fff');
-    dot(target[0], 4.2 + pulse, '#36a35c');
-    // A travelling dot shows which way to go without any reading.
-    const t = (now % 2400) / 1500;
-    if (!reducedMotion && t < 1) dot(upTo(target, t).at(-1), 2.6, '#f5ba42');
-  }
-  if (drawing) line(drawing.pts, '#386b53', 5);
-}
-new ResizeObserver(() => {
-  dim = board.getBoundingClientRect().width;
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  board.width = board.height = Math.round(dim * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  render(performance.now());
-}).observe(board);
-requestAnimationFrame(function frame(now) { render(now); requestAnimationFrame(frame); });
-
-const position = e => {
-  const r = board.getBoundingClientRect();
-  return {x: (e.clientX - r.left) / r.width * 100, y: (e.clientY - r.top) / r.height * 100};
-};
-board.addEventListener('pointerdown', e => {
-  if (complete) return;
-  // One pointer draws at a time so a resting palm cannot join in; a pen takes over from a palm.
-  if (drawing && e.pointerType !== 'pen') return;
-  e.preventDefault();
-  demo = null;
-  board.setPointerCapture(e.pointerId);
-  drawing = {id: e.pointerId, pts: [position(e)]};
+const board = createBoard($('board'), {
+  onStroke(done, total) {
+    play('stroke', current);
+    current = done;
+    if (done === total) return finish();
+    feedback(pick(PRAISE));
+    garden?.bounce();
+    updateStroke();
+  },
+  onMiss(reason, needsHelp) {
+    play('oops');
+    if (needsHelp) return showStroke(LINES.watchThenTry);
+    const hint = (mode === 'memory' && MEMORY_HINTS[reason]) || HINTS[reason];
+    feedback(hint);
+    say(en(hint));
+  },
 });
-board.addEventListener('pointermove', e => {
-  if (drawing?.id !== e.pointerId) return;
-  const p = position(e);
-  if (dist(p, drawing.pts.at(-1)) > .4) drawing.pts.push(p);
-});
-board.addEventListener('pointerup', e => {
-  if (drawing?.id !== e.pointerId) return;
-  const attempt = [...drawing.pts, position(e)];
-  drawing = null;
-  const result = judge(attempt, tracks[index][current], TOLERANCE[mode]);
-  result === 'ok' ? strokeDone(attempt) : strokeMissed(result);
-});
-board.addEventListener('pointercancel', e => { if (drawing?.id === e.pointerId) drawing = null; });
-
-function strokeDone(attempt) {
-  accepted.push(attempt);
-  misses = 0;
-  play('stroke', current);
-  current++;
-  if (current === tracks[index].length) return finish();
-  feedback(pick(PRAISE));
-  garden?.bounce();
-  updateStroke();
-}
-function strokeMissed(reason) {
-  play('oops');
-  if (reason !== 'tap') misses++;
-  if (misses >= MISSES_BEFORE_HELP) { misses = 0; showStroke('Watch Bao, then you try!'); return; }
-  const hint = (mode === 'memory' && MEMORY_HINTS[reason]) || HINTS[reason];
-  feedback(hint);
-  say(en(hint));
-}
 function showStroke(text) {
-  if (complete) return;
-  demo = {start: performance.now()};
+  board.showStroke();
   feedback(text);
   say(en(text));
 }
@@ -201,7 +98,8 @@ function updateProgress() {
   }));
 }
 function load(i, m = 'trace') {
-  index = i; mode = m; current = 0; accepted = []; misses = 0; complete = false; drawing = null; demo = null;
+  index = i; mode = m; current = 0; complete = false;
+  board.load({strokes: tracks[index], guided: mode === 'trace', tolerance: TOLERANCE[mode]});
   clearTimeout(celebrationTimer);
   $('celebration').hidden = true;
   const w = word();
@@ -223,8 +121,8 @@ function load(i, m = 'trace') {
 }
 function introduce() {
   const w = word();
-  if (mode === 'trace') say(zh(w.char), en(`${w.name}. ${w.tip}`));
-  else say(en('Can you write'), zh(w.char), en('all by yourself?'));
+  if (mode === 'trace') say(zh(w.char), REST, en(w.name), REST, en(w.tip));
+  else say(en(LINES.canYouWrite), zh(w.char), en(LINES.byYourself));
 }
 function finish() {
   complete = true;
@@ -239,12 +137,12 @@ function finish() {
   garden?.show([...stars.trace]);
   garden?.bounce();
   const all = isNew && stars.trace.size === WORDS.length;
-  const news = all ? 'The whole garden is full! You wrote every word!'
+  const news = all ? LINES.gardenFull
     : isNew ? w.gift
-    : mode === 'memory' ? 'You remembered it all by yourself!' : '';
+    : mode === 'memory' ? LINES.remembered : '';
   bao('Wonderful, San San!', news);
   feedback('You did it!');
-  say(zh(w.char), en(`${w.name}! ${news}`));
+  say(zh(w.char), REST, en(w.name), REST, en(news));
   celebrate(w);
 }
 function celebrate(w) {
@@ -280,16 +178,45 @@ $('next').onclick = async () => {
 $('quizButton').onclick = async () => { await quiz(); introduce(); };
 $('clear').onclick = () => { play('pop'); load(index, mode); };
 $('memory').onclick = () => { load(index, mode === 'trace' ? 'memory' : 'trace'); introduce(); };
-$('demo').onclick = () => showStroke('Watch Bao!');
-$('pinyinButton').onclick = setUpPinyin($('pinyinPage'));
+$('demo').onclick = () => showStroke(LINES.watch);
+$('pinyinButton').onclick = setUpPinyin($('pinyinPage'), {
+  hasWritten: letters => lettersWritten.has(letters),
+  onWritten: letters => { lettersWritten.add(letters); save(); },
+});
 $('pinyin').onclick = () => say(zh(word().char));
-$('speak').onclick = () => say(zh(word().char), en(word().name), zh(word().char));
+$('speak').onclick = () => say(zh(word().char), REST, en(word().name), REST, zh(word().char));
 
 function showMuted() {
   $('mute').textContent = isMuted() ? '🔇' : '🔊';
   $('mute').setAttribute('aria-label', isMuted() ? 'Turn sound on' : 'Turn sound off');
 }
 $('mute').onclick = () => { setMuted(!isMuted()); showMuted(); save(); play('pop'); };
+
+function showVoices() {
+  $('voiceButton').textContent = VOICES.find(v => v.id === getVoice()).picture;
+  $('voiceChoices').replaceChildren(...VOICES.map(v => {
+    const b = document.createElement('button');
+    b.className = 'voice-choice';
+    b.setAttribute('aria-pressed', v.id === getVoice());
+    for (const [cls, text] of [['voice-picture', v.picture], ['', v.name]]) {
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = text;
+      b.append(s);
+    }
+    b.onclick = () => {
+      setVoice(v.id);
+      if (isMuted()) { setMuted(false); showMuted(); }
+      showVoices();
+      save();
+      say(en(LINES.greeting), zh(word().char));
+    };
+    return b;
+  }));
+}
+$('voiceButton').onclick = () => $('voices').showModal();
+$('voicesDone').onclick = () => $('voices').close();
+$('voices').addEventListener('close', () => say());
 
 // Erasing needs a long press and then a confirmation, so a child cannot do it by accident.
 let holdTimer;
@@ -302,6 +229,7 @@ const hold = () => {
     release();
     if (!confirm('Grown-ups: erase all stars and start a new garden?')) return;
     for (const k of STAR_KINDS) stars[k].clear();
+    lettersWritten.clear();
     quizDue = false;
     garden?.show([]);
     load(0);
@@ -312,19 +240,19 @@ reset.addEventListener('keydown', e => { if (!e.repeat && (e.key === 'Enter' || 
 for (const type of ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur']) reset.addEventListener(type, release);
 
 // Browsers only allow sound after a tap, so the game opens on one big Play button.
-$('play').onclick = () => $('start').close();
+$('play').onclick = () => { unlock(); $('start').close(); };
 $('start').addEventListener('close', () => { play('win'); introduce(); });
 
 showMuted();
+showVoices();
 load(index);
 $('start').showModal();
 
-const BAO_LINES = ['Hee hee! That tickles!', 'I love bamboo!', 'You are a great writer!', 'What shall we grow next?'];
 import('./scene.js').then(m => {
   garden = m.makeGarden($('scene'), tapped => {
     play('pop');
     const w = WORDS.find(x => x.char === tapped);
-    if (w) { bao(`${w.char}  ${w.pinyin}`, w.name); say(zh(w.char), en(w.name)); }
+    if (w) { bao(`${w.char}  ${w.pinyin}`, w.name); say(zh(w.char), REST, en(w.name)); }
     else { const text = pick(BAO_LINES); garden.bounce(); bao('Bao', text); say(en(text)); }
   });
   garden.show([...stars.trace]);

@@ -12,6 +12,7 @@
   <div class="brand"><div class="brandmark">字</div><div><strong>Hanzi Adventure</strong><small>San San's learning garden</small></div></div>
   <div class="top-progress"><div class="progress-label"><span>My words</span><strong id="progressText">0 / 18</strong></div><div class="progress-track"><div id="progressFill"></div></div></div>
   <div class="stars"><span>★</span> <strong id="starCount">0</strong></div>
+  <button class="mute" id="voiceButton" aria-label="Choose a voice"></button>
   <button class="mute" id="mute">🔊</button>
 </header>
 <main>
@@ -40,6 +41,7 @@
   <footer class="grown-ups">Grown-ups: <button id="resetProgress">press and hold to start over</button></footer>
 </main>
 <dialog id="start" class="panel"><div class="big-panda" aria-hidden="true">🐼</div><h2>Hi, San San!</h2><p>Write words. Grow my garden!</p><button class="primary play" id="play" autofocus>▶ Play</button></dialog>
+<dialog id="voices" class="panel" aria-label="Choose a voice"><h2>Who should talk?</h2><div id="voiceChoices"></div><button class="primary" id="voicesDone">Done</button></dialog>
 <dialog id="quiz" class="panel" aria-label="Find the word">
   <button class="quiz-prompt" data-quiz="listen" aria-label="Hear it again"><span data-quiz="picture"></span><span class="speaker">🔊</span></button>
   <h2 data-quiz="question" aria-live="polite"></h2>
@@ -51,7 +53,13 @@
     <button data-abc="card" aria-label="Hear it again"><span data-abc="letters"></span><span data-abc="picture"></span><span class="abc-example"><span data-abc="pinyin"></span><span><b data-abc="word" lang="zh-CN"></b> <span data-abc="meaning"></span></span></span><span class="speaker">🔊</span></button>
     <button class="abc-close" data-abc="close" aria-label="Close">✕</button>
   </div>
+  <div class="abc-actions"><button class="find-button" data-abc="write">✏️ Write it</button><button class="soft-button" data-abc="back" hidden>⬅ All letters</button></div>
   <div class="abc-chart" data-abc="chart"></div>
+  <div class="abc-writing" data-abc="writing" hidden>
+    <p data-abc="feedback" role="status" aria-live="polite"></p>
+    <div class="canvas-wrap"><canvas data-abc="board" aria-label="Letter tracing board"></canvas></div>
+    <div class="writing-actions"><button class="soft-button" data-abc="again">↻ Again</button><button class="soft-button" data-abc="demo">👀 Show me</button><button class="primary" data-abc="next" disabled>Next ➜</button></div>
+  </div>
 </dialog>
 <script type="module" src="app.js"></script>
 </body>

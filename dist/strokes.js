@@ -21,9 +21,10 @@ export function points(path) {
   return out;
 }
 
-// Returns 'ok', or the one thing to tell the child: 'tap' | 'backwards' | 'start' | 'short' | 'wobbly'.
+// Returns 'ok', or the one thing to tell the child: 'tap' | 'backwards' | 'start' | 'short' | 'wobbly' | 'dot'.
 export function judge(attempt, target, tolerance) {
   const total = length(attempt), expected = length(target);
+  if (target.length === 1) return dist(attempt[0], target[0]) > tolerance ? 'start' : total > tolerance ? 'dot' : 'ok';
   if (total < 4) return 'tap';
   const start = attempt[0], end = attempt.at(-1), from = target[0], to = target.at(-1);
   if (dist(start, from) > tolerance) {
