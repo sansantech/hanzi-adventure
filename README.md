@@ -2,6 +2,9 @@
 
 Interactive Simplified Chinese handwriting game with 18 beginner characters.
 
+## Play online
+Open https://sansantech.github.io/hanzi-adventure/ on a computer, tablet, or phone. Every push to `main` publishes the `dist` folder there.
+
 ## Run locally on macOS
 From the project folder:
 
