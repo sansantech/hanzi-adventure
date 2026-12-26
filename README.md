@@ -3,12 +3,13 @@
 Interactive Simplified Chinese handwriting game with 18 beginner characters.
 
 ## Run locally on macOS
-1. Place this folder inside your sansantech directory.
-2. In Terminal, change into the folder.
-3. Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory dist`.
-4. Open http://127.0.0.1:8000 in Safari or Chrome. Stop the server with Ctrl-C.
+From the project folder:
 
-Or run `./start.command` from the terminal. No npm installation is needed.
+- `make start` opens the game at http://127.0.0.1:8000. It replaces any copy already running.
+- `make stop` stops the game.
+- `make status` shows whether the game is running.
+
+You can also double-click `start.command`. It runs in its own window; press Ctrl-C there to stop. No npm installation is needed.
 
 ## How to play
 - Trace a word to earn its first star. Each finished word adds its own gift to Bao's garden (日 brings the sun, 木 grows a tree).
@@ -19,6 +20,7 @@ Or run `./start.command` from the terminal. No npm installation is needed.
 - To start over, press and hold the button at the bottom of the page for two seconds.
 
 ## Source files
+- serve.py: local server, started by make or start.command
 - dist/index.html: game layout
 - dist/styles.css: responsive styling
 - dist/characters.js: 18 character models and stroke paths
